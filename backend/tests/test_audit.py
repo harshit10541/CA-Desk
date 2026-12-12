@@ -40,7 +40,13 @@ def test_chain_is_intact_and_per_firm(world, anita):
     assert world.audit.events(OTHER_FIRM) == []
 
 
+def _memory_only(world):
+    if world.backend != "memory":
+        pytest.skip("tampers with the in-memory chain directly; SQL tampering is covered in test_sql.py")
+
+
 def test_editing_a_past_event_is_detected(world, anita):
+    _memory_only(world)
     _full_call(world, anita)
     chain = world.audit._events[FIRM]
     chain[1] = chain[1].model_copy(update={"args": {"requirement_id": "req_f16_c1", "promised_date": "2026-12-31"}})
@@ -48,6 +54,7 @@ def test_editing_a_past_event_is_detected(world, anita):
 
 
 def test_deleting_a_past_event_is_detected(world, anita):
+    _memory_only(world)
     _full_call(world, anita)
     del world.audit._events[FIRM][0]
     assert world.audit.verify(FIRM) == 1

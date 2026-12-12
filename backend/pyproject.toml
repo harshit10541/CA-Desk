@@ -5,6 +5,9 @@ description = "CA Desk backend: action server, confirmation guard and audit log"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.7",
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.1",
 ]
 
 [project.optional-dependencies]

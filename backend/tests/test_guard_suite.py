@@ -12,7 +12,7 @@ import pytest
 
 from cadesk.domain.errors import ActionError, ErrorCode, RejectReason
 from cadesk.domain.guard import CommitEvidence
-from cadesk.domain.models import PromiseState, Speaker, TurnLabel
+from cadesk.domain.models import Promise, PromiseState, Speaker, TurnLabel
 from cadesk.domain.principal import Principal, PrincipalKind
 
 from .conftest import FIRM, THURSDAY
@@ -26,7 +26,7 @@ def _propose(world, anita, when=THURSDAY):
 
 
 def _promise_state(world, anita):
-    [p] = [p for (f, _), p in world.repo._promises.items() if f == FIRM and p.client_id == anita.subject_id]
+    [p] = world.repo.list(Promise, FIRM, client_id=anita.subject_id)
     return p.state
 
 
@@ -208,7 +208,7 @@ def test_date_changed_after_proposal_is_refused(world, anita):
     rb = world.agent("call_1", READBACK)
     yes = world.client("call_1", "Yes", TurnLabel.YES)
     # Simulate a bug (or tampering) that edits the stored promise after the read-back.
-    [p] = [p for p in world.repo._promises.values() if p.client_id == "cli_anita"]
+    [p] = world.repo.list(Promise, FIRM, client_id="cli_anita")
     world.repo.save_promise(p.model_copy(update={"promised_date": p.promised_date + timedelta(days=7)}))
     with pytest.raises(ActionError) as e:
         world.actions.commit_promise(anita, ticket.confirmation_id, CommitEvidence(readback_turn_id=rb.id, affirm_turn_id=yes.id))

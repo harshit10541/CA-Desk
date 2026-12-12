@@ -12,15 +12,12 @@ What each caller controls:
 
 from __future__ import annotations
 
-import uuid
-from collections.abc import Callable
 from datetime import date, datetime, timedelta
-from typing import Any, TypeVar
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict
 
-from cadesk.audit.log import AuditLog
+from cadesk.actions.base import ActionBase, AuditSink, new_id
 from cadesk.domain.clock import Clock
 from cadesk.domain.errors import ActionError, ErrorCode, RejectReason
 from cadesk.domain.guard import VOIDING_REASONS, CommitEvidence, check_commit, promise_binding_hash
@@ -34,8 +31,6 @@ from cadesk.domain.models import (
 )
 from cadesk.domain.principal import Principal, PrincipalKind
 from cadesk.domain.repository import Repository
-
-T = TypeVar("T")
 
 # Which principals may call which action. Only a client's own session (via the
 # gateway) can touch promises in the MVP; staff work through other actions.
@@ -75,28 +70,26 @@ class CommitResult(_Result):
     promised_date: date
 
 
-def _new_id(prefix: str) -> str:
-    return f"{prefix}_{uuid.uuid4().hex[:16]}"
-
-
 def readback_text(doc_label: str, period: str, d: date) -> str:
     return f"Just to confirm: you will send your {doc_label} for {period} by {d:%A}, {d.day} {d:%B %Y}. Is that right?"
 
 
-class PromiseActions:
+class PromiseActions(ActionBase):
+    ALLOWED = _ALLOWED_CALLERS
+
     def __init__(
         self,
         repo: Repository,
-        audit: AuditLog,
+        audit: AuditSink,
         clock: Clock,
         *,
         ticket_ttl: timedelta = timedelta(minutes=2),
         max_days_ahead: int = 90,
+        max_tracker_age: timedelta = timedelta(hours=26),
         firm_tz: ZoneInfo = ZoneInfo("Asia/Kolkata"),
     ) -> None:
-        self.repo = repo
-        self.audit = audit
-        self.clock = clock
+        super().__init__(repo, audit, clock)
+        self.max_tracker_age = max_tracker_age
         self.ticket_ttl = ticket_ttl
         self.max_days_ahead = max_days_ahead
         self.firm_tz = firm_tz
@@ -120,28 +113,6 @@ class PromiseActions:
 
     # -- plumbing -----------------------------------------------------------
 
-    def _audited(self, tool: str, principal: Principal, args: dict[str, Any], fn: Callable[[], T]) -> T:
-        try:
-            result = fn()
-        except ActionError as err:
-            self.audit.append(
-                principal=principal, tool=tool, args=args, outcome="error", result=err.to_dict(), at=self.clock.now()
-            )
-            raise
-        self.audit.append(
-            principal=principal,
-            tool=tool,
-            args=args,
-            outcome="ok",
-            result=result.model_dump(mode="json"),  # type: ignore[attr-defined]
-            at=self.clock.now(),
-        )
-        return result
-
-    def _authorize(self, tool: str, principal: Principal) -> None:
-        if principal.kind not in _ALLOWED_CALLERS[tool]:
-            raise ActionError(ErrorCode.FORBIDDEN, f"{principal.kind.value} may not call {tool}.")
-
     def _today(self) -> date:
         return self.clock.now().astimezone(self.firm_tz).date()
 
@@ -153,6 +124,9 @@ class PromiseActions:
         if as_of is None:
             # Never guess: no tracker data means no answer.
             raise ActionError(ErrorCode.UPSTREAM_UNAVAILABLE, "I can't check the tracker right now.")
+        if self.clock.now() - as_of > self.max_tracker_age:
+            # A stale mirror is as bad as none: the client may already have sent it.
+            raise ActionError(ErrorCode.UPSTREAM_UNAVAILABLE, "The tracker is out of date, so I can't check it right now.")
         rows = self.repo.list_requirements(principal.firm_id, principal.subject_id)
         items = [
             PendingItem(
@@ -196,7 +170,7 @@ class PromiseActions:
                 self.repo.save_promise(old.model_copy(update={"state": PromiseState.VOID}))
 
             promise = Promise(
-                id=_new_id("prm"),
+                id=new_id("prm"),
                 firm_id=firm,
                 client_id=client,
                 requirement_id=requirement_id,
@@ -206,7 +180,7 @@ class PromiseActions:
                 created_at=now,
             )
             ticket = Confirmation(
-                id=_new_id("cnf"),
+                id=new_id("cnf"),
                 firm_id=firm,
                 client_id=client,
                 call_id=call,
@@ -234,7 +208,7 @@ class PromiseActions:
         rejection: RejectReason | None = None
 
         with self.repo.transaction():
-            ticket = self.repo.get_confirmation(firm, confirmation_id)
+            ticket = self.repo.get_confirmation(firm, confirmation_id, True)  # row lock
             if ticket is None or ticket.client_id != principal.subject_id:
                 raise ActionError(ErrorCode.NOT_FOUND, "I couldn't find that confirmation.")
             if ticket.call_id != principal.call_id:
