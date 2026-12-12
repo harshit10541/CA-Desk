@@ -143,3 +143,59 @@ def world(request, tmp_path) -> World:
 @pytest.fixture
 def anita() -> Principal:
     return Principal.client(FIRM, "cli_anita", "call_1")
+
+
+# --- the whole app, wired with fakes (tasks 3-10) --------------------------------
+
+
+@dataclass
+class App:
+    c: Any  # cadesk.container.Container
+    clock: FixedClock
+    source: Any
+    backend: str
+
+    @property
+    def firm(self) -> str:
+        return self.c.settings.firm_id
+
+    def staff(self, role: str = "STAFF", user: str = "usr_meera") -> Principal:
+        from cadesk.domain.principal import PrincipalKind
+
+        return Principal(kind=PrincipalKind(role), firm_id=self.firm, subject_id=user)
+
+    def system(self) -> Principal:
+        from cadesk.domain.principal import PrincipalKind
+
+        return Principal(kind=PrincipalKind.SYSTEM, firm_id=self.firm, subject_id="test")
+
+    def open_call(self, client_id: str = "cli_anita"):
+        """Staff send a link; the client opens it. Returns (client principal, opening TurnOutput)."""
+        link = self.c.calls.create_call_link(self.staff(), client_id)
+        token = link.url.rsplit("/c/", 1)[1]
+        opened = self.c.calls.open_call(token)
+        principal = self.c.signer.client_principal(opened.session_token)
+        return principal, self.c.gateway.start(principal)
+
+
+@pytest.fixture(params=BACKENDS)
+def app(request, tmp_path) -> App:
+    from cadesk.adapters.calendar import LocalCalendar
+    from cadesk.adapters.mail import ConsoleMailer
+    from cadesk.adapters.sheets import CLIENT_COLUMNS, TRACKER_COLUMNS, FakeTrackerSource
+    from cadesk.adapters.storage import LocalStorage
+    from cadesk.config import Settings
+    from cadesk.container import build_container
+    from cadesk.seed import DEMO_CLIENTS, demo_tracker_rows, seed_demo
+
+    repo, audit = make_repo(request.param, request, tmp_path)
+    clock = FixedClock(NOW)
+    today = NOW.date()
+    source = FakeTrackerSource([CLIENT_COLUMNS, *map(list, DEMO_CLIENTS)], [TRACKER_COLUMNS, *demo_tracker_rows(today)])
+    settings = Settings(firm_id=FIRM, upload_dir=str(tmp_path / "uploads"), tracker_csv_dir=str(tmp_path / "csv"),
+                        public_base_url="http://test")
+    c = build_container(settings, repo=repo, audit=audit, clock=clock, mailer=ConsoleMailer(),
+                        calendar=LocalCalendar(), storage=LocalStorage("http://test", str(tmp_path / "uploads")),
+                        tracker_source=source)
+    seed_demo(c)
+    return App(c=c, clock=clock, source=source, backend=request.param)

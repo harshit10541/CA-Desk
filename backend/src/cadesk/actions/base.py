@@ -52,7 +52,9 @@ class ActionBase:
         self.audit = audit
         self.clock = clock
 
-    def _audited(self, tool: str, principal: Principal, args: dict[str, Any], fn: Callable[[], T]) -> T:
+    def _audited(self, tool: str, principal: Principal, args: dict[str, Any], fn: Callable[[], T],
+                 summarize: Callable[[T], dict[str, Any]] | None = None) -> T:
+        """summarize: for reads, what to log instead of the full result (e.g. a count)."""
         error: ActionError | None = None
         try:
             with self.repo.transaction():
@@ -64,7 +66,7 @@ class ActionBase:
                                       result=err.to_dict(), at=self.clock.now())
                 else:
                     self.audit.append(principal=principal, tool=tool, args=args, outcome="ok",
-                                      result=_dump(result), at=self.clock.now())
+                                      result=summarize(result) if summarize else _dump(result), at=self.clock.now())
         except Exception as exc:
             with self.repo.transaction():
                 self.audit.append(principal=principal, tool=tool, args=args, outcome="error",
