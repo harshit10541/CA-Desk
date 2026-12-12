@@ -1,0 +1,40 @@
+name: Deploy to staging
+
+# Builds the image, runs migrations, and deploys to Cloud Run from main.
+# Needs repository variables GCP_PROJECT, GCP_REGION, GCP_WIF_PROVIDER, GCP_DEPLOY_SA
+# (from `terraform output`), and the infra in infra/ applied once.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: vars.GCP_PROJECT != ''
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/cadesk/cadesk:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - run: gcloud auth configure-docker ${{ vars.GCP_REGION }}-docker.pkg.dev --quiet
+      - run: docker build -t "$IMAGE" . && docker push "$IMAGE"
+      - name: Run migrations
+        run: |
+          gcloud run jobs deploy cadesk-migrate --image "$IMAGE" --region ${{ vars.GCP_REGION }} \
+            --command alembic --args upgrade,head \
+            --set-cloudsql-instances ${{ vars.GCP_PROJECT }}:${{ vars.GCP_REGION }}:cadesk \
+            --set-secrets DATABASE_ADMIN_URL=cadesk-database-admin-url:latest \
+            --set-env-vars DATABASE_APP_ROLE=cadesk_app \
+            --service-account cadesk-run@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com --execute-now --wait
+      - name: Deploy service
+        run: |
+          gcloud run deploy cadesk-staging --image "$IMAGE" --region ${{ vars.GCP_REGION }} --quiet

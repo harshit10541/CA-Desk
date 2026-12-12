@@ -15,3 +15,13 @@ Each task is small, testable on its own, and reviewed before the next starts. Sp
 | 9 | CA web app: approvals, escalations, callbacks, audit search | UI tests on the main flows | Node |
 | 10 | Partner Q&A via Gemini Enterprise, plus the fallback worker | Cited answers on the synthetic firm | GCP |
 | 11 | Terraform and CI (GitHub Actions to Cloud Run) | Staging deploys from main | GCP |
+
+## Status (December 2026)
+
+All tasks are built and tested; see the README to run locally. What is still short of the plan:
+
+- **Task 6, audio.** The gateway is text-first: the browser does speech-to-text and text-to-speech (Web Speech API), and the gateway talks to Gemini over its REST function-calling API. Streaming audio through ADK and the Live API is not wired yet. The gateway's turn contract (`Gateway.hear`) is where it plugs in.
+- **Task 6, per-call state** (the rules brain's dialogue position and Gemini's history) is kept in process memory. Run one instance, or sticky sessions, until it moves to the database.
+- **Task 10** uses the Gemini API with the firm's records as context, not Gemini Enterprise. The rules-based fallback answers when Gemini is off, fails, or cites a record that does not exist.
+- **Task 11** Terraform passes `terraform validate` but has not been applied to a real project. The deploy workflow runs only once the repository variables are set.
+- **Real Google, SMTP and Gemini adapters** are written against the public APIs and tested with fakes only. They need real credentials to be proven.

@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+backend/.env
+backend/cadesk.db*
+backend/uploads
+backend/demo_data
+docs/screenshots

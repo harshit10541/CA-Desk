@@ -1,0 +1,17 @@
+project_id        = "replace-me-gcp-project"
+region            = "asia-south1"
+public_base_url   = "https://replace-me.example.com"
+firm_id           = "firm_sharma"
+firm_name         = "Sharma & Associates"
+github_repository = "harshit10541/ca-desk"
+
+google_sheet_id    = "replace-me-sheet-id"
+google_calendar_id = "replace-me@group.calendar.google.com"
+smtp_host          = "smtp.gmail.com"
+smtp_user          = "replace-me@gmail.com"
+mail_from          = "Sharma & Associates <replace-me@gmail.com>"
+
+# Secrets: better passed as TF_VAR_smtp_password etc. than written here.
+smtp_password                   = "replace-me"
+gemini_api_key                  = "replace-me"
+google_service_account_key_json = "replace-me"
