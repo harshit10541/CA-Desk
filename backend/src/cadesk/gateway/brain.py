@@ -32,8 +32,9 @@ _ESCALATE = {
 _CALLBACK = ("call back", "callback", "call me later", "baad mein", "baad me call", "call later", "phone karna")
 _LINK = ("link", "upload", "email me", "mail me", "mail kar", "bhej do link")
 _BYE = ("bye", "that's all", "thats all", "nothing else", "bas", "dhanyavad", "thank you, bye", "alvida")
-_ORDINALS = {0: ("first", "1", "pehla", "pehle wala", "one"), 1: ("second", "2", "doosra", "dusra", "two"),
-             2: ("third", "3", "teesra", "tisra", "three")}
+# Checked third, second, first: "the second one" must not match a bare "one".
+_ORDINALS = {2: ("third", "3", "teesra", "tisra", "three", "last"), 1: ("second", "2", "doosra", "dusra", "two"),
+             0: ("first", "1", "pehla", "pehle wala")}
 
 
 def _has(text: str, phrases) -> bool:
@@ -47,7 +48,7 @@ def _fmt(d: date) -> str:
 class RulesBrain:
     def opening(self, ctx: CallContext) -> None:
         r = ctx.tool("get_pending")
-        greet = f"Namaste {ctx.client.name} ji, this is the CA Desk assistant calling for your CA firm."
+        greet = f"Namaste {ctx.client.name.split()[0]} ji, this is the CA Desk assistant calling for your CA firm."
         if not r["ok"]:
             ctx.say(f"{greet} I can't check your documents right now, so a CA from the firm will call you back. Thank you!")
             ctx.tool("end_call")
@@ -78,7 +79,7 @@ class RulesBrain:
     def _next_item(self, ctx: CallContext) -> None:
         ctx.state["idx"] = ctx.state.get("idx", 0) + 1
         if self._current(ctx) is None:
-            ctx.say(f"That's everything for now. Thank you, {ctx.client.name} ji. Goodbye!")
+            ctx.say(f"That's everything for now. Thank you, {ctx.client.name.split()[0]} ji. Goodbye!")
             ctx.tool("end_call")
         else:
             self._ask_date(ctx)
@@ -106,7 +107,7 @@ class RulesBrain:
                 ctx.state["mode"] = "after_escalation"
                 return
         if _has(text, _BYE) and mode != "confirm":
-            ctx.say(f"Thank you, {ctx.client.name} ji. Goodbye!")
+            ctx.say(f"Thank you, {ctx.client.name.split()[0]} ji. Goodbye!")
             ctx.tool("end_call")
             return
         if _has(text, _CALLBACK):

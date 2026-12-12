@@ -192,3 +192,12 @@ def test_gemini_outage_falls_back_to_rules(app):
     app.c.gateway.brain = GeminiBrain(GeminiClient("k", "m", http=httpx.Client(transport=httpx.MockTransport(handler))))
     _, out = app.open_call()
     assert "By when" in out.agent[-1]
+
+
+@pytest.mark.parametrize("answer,index", [("the second one", 1), ("first", 0), ("3", 2), ("pehla wala", 0), ("doosra", 1)])
+def test_picking_a_callback_slot_books_that_slot(app, answer, index):
+    p, _ = app.open_call()
+    offered = app.c.gateway.hear(p, "please call back").events[0].result["slots"]
+    out = app.c.gateway.hear(p, answer)
+    assert out.events[0].tool == "book_callback"
+    assert out.events[0].args["slot_start"] == offered[index]["start"]
